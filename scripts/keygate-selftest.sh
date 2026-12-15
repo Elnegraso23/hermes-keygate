@@ -107,7 +107,10 @@ if mkdir -p "$CLONE" && git init -q -b main "$CLONE" 2>/dev/null; then
   # Snapshot del código del repo (sin .git) como contenido del repo de prueba.
   (cd "$REPO" && tar --exclude=.git -cf - .) | (cd "$CLONE" && tar -xf -) 2>/dev/null
   git -C "$CLONE" add -A >/dev/null 2>&1
+  # Aislar la config git global (p.ej. commit.gpgsign=true con una clave con
+  # permisos 0640 har\u00eda fallar el commit del repo temporal).
   git -C "$CLONE" -c user.email=selftest@local -c user.name=selftest \
+      -c commit.gpgsign=false -c gpg.format=none \
       commit -qm "snapshot para el test del updater" >/dev/null 2>&1
   git init -q --bare "$CLONE_ORIGIN" 2>/dev/null
   git -C "$CLONE" remote add origin "$CLONE_ORIGIN" 2>/dev/null || true
@@ -127,7 +130,7 @@ printf 'x\n' | keepassxc-cli add -k "$UH/.keepass-agent.key" --no-password -q "$
 echo "pass-falsa" > "$UH/.hermes/keygate-sync-pass"
 echo "123" > "$UH/Documentos/.keygate-keyfile-served"
 before=$(sha256sum "$UH/Documentos/hermes.kdbx" "$UH/.keepass-agent.key" "$UH/.hermes/keygate-sync-pass" "$UH/Documentos/.keygate-keyfile-served" | sha256sum | cut -d' ' -f1)
-HOME="$UH" bash "$REPO/scripts/keygate-update" "$CLONE" >/dev/null 2>&1 || true
+out=$(HOME="$UH" bash "$REPO/scripts/keygate-update" "$CLONE" 2>&1) || true
 after=$(sha256sum "$UH/Documentos/hermes.kdbx" "$UH/.keepass-agent.key" "$UH/.hermes/keygate-sync-pass" "$UH/Documentos/.keygate-keyfile-served" | sha256sum | cut -d' ' -f1)
 if [ "$before" = "$after" ]; then
   ok "updater no toca vault/keyfile/pass/flag (hashes idénticos)"
@@ -135,8 +138,12 @@ else
   bad "updater tocó el vault" "hash antes=$before después=$after"
 fi
 # y el updater aborta si el rango trajera .kdbx/.key (aunque .gitignore lo impide)
-echo "$out" | grep -q "instalado en" && ok "marcador .installed_commit escrito" \
-  || bad "marcador" "$out"
+if echo "$out" | grep -q "instalado en" \
+   && [ -s "$UH/.hermes/plugins/keygate/.installed_commit" ]; then
+  ok "marcador .installed_commit escrito"
+else
+  bad "marcador" "$out"
+fi
 
 # --- 8. servidor vivo: health público + login card sin prompt() + PID file ---
 SHOME="$TMP/srvhome"; mkdir -p "$SHOME"
@@ -330,9 +337,11 @@ fi
 # --- 12. H10: resolución endurecida de keepassxc-cli ---
 KXC_REAL="$(command -v keepassxc-cli 2>/dev/null || true)"
 out=$(PYTHONPATH="$REPO" KEYGATE_KXC_BIN="$KXC_REAL" python3 -c "
+import os
 import keygate_lib as kg
 p = kg._resolve_kxc_bin()
-assert p == '$KXC_REAL', p
+assert p == os.path.realpath('$KXC_REAL'), p
+assert p in ('/usr/bin/keepassxc-cli', '/usr/sbin/keepassxc-cli'), p
 d = kg.doctor_check()
 assert d['kxc_found'] and d['kxc_permissions_ok'], d
 assert d['kxc_source'] == 'env:KEYGATE_KXC_BIN', d
