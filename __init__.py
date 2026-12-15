@@ -142,6 +142,19 @@ def _plug_cfg() -> dict:
         return {}
 
 
+def _effective_vault_paths(cfg: dict):
+    """Rutas operativas: sesión desbloqueada en tmpfs o cfg; error si está sellado."""
+    db, kf = kg.cfg_paths(cfg)
+    live = kg.live_paths()
+    if live:
+        return live, None
+    if kg.vault_sealed():
+        return None, {"success": False, "locked": True, "error_type": "vault_sealed",
+                      "error": ("vault cifrado en reposo: pide a la persona que ejecute "
+                                "`scripts/keygate-vault open -- <comando>` y teclee la passphrase")}
+    return (db, kf), None
+
+
 def _vault_sync(cfg: Optional[dict]) -> bool:
     """May keygate mirror logins into Hermes' native vault? Default: NO.
 
@@ -384,7 +397,10 @@ def register(ctx):
     def h_search(params, **kw):
         del kw
         cfg = _plug_cfg()
-        db, kf = kg.cfg_paths(cfg)
+        paths, err = _effective_vault_paths(cfg)
+        if err:
+            return json.dumps(err)
+        db, kf = paths
         q = str((params or {}).get("query") or "").strip().lower()
         if kg.db_locked(db, kf):
             return json.dumps({"success": False, "locked": True,
@@ -734,8 +750,13 @@ def register(ctx):
     def h_doctor(params, **kw):
         del params, kw
         cfg = _plug_cfg()
-        db, kf = kg.cfg_paths(cfg)
-        locked = kg.db_locked(db, kf)
+        paths, err = _effective_vault_paths(cfg)
+        if err:
+            db, kf = kg.cfg_paths(cfg)
+            locked = True
+        else:
+            db, kf = paths
+            locked = kg.db_locked(db, kf)
         out = {"success": True, "version": _version_info(),
                "db": {"locked": locked,
                       "entries": 0 if locked else len(kg.list_entries(db, kf))},
@@ -764,8 +785,16 @@ def register(ctx):
     def h_sess_ensure(params, **kw):
         del kw
         p = params or {}
-        r = kg.session_ensure(str(p.get("domain") or ""),
-                              int(p.get("ttl_seconds") or 14400))
+        domain = str(p.get("domain") or "").strip()
+        if not domain:
+            return json.dumps({"success": False, "error": "domain required"})
+        raw_ttl = p.get("ttl_seconds")
+        try:
+            ttl = 14400 if raw_ttl is None else int(str(raw_ttl))
+        except (TypeError, ValueError, OverflowError):
+            ttl = 14400
+        ttl = max(60, min(86400, ttl))
+        r = kg.session_ensure(domain, ttl)
         return json.dumps({"success": True, **r})
 
     def h_sess_inv(params, **kw):
@@ -851,10 +880,18 @@ def register(ctx):
         action = "rotate" if is_rotate else "create"
 
         # Approval policy:
-        # - mode == "auto" allows NEW creations without prompt (audited, no rate cap).
+        # - mode == "auto" allows NEW creations without prompt (audited, max 5/min).
         # - rotate=True ALWAYS requires explicit separate human approval (Decision 4).
         # - mode == "ask" (default) requires human approval per creation.
         if mode == "auto" and not is_rotate:
+            if not kg.create_rate_ok():
+                kg.audit(_home(), {"ev": "credential_add", "action": action,
+                                   "alias": kg.redact_label(clean_alias),
+                                   "origin": kg.redact_origin(norm_origin),
+                                   "decision": "auto_rate_limited", "via": via})
+                return {"success": False, "error_type": "create_auto_rate_limited",
+                        "error": ("auto credential creation rate limit reached (max 5/min) "
+                                  "— ask the user before retrying")}
             approval_evidence = {"approval": "auto-policy", "policy": "create-auto"}
         else:
             try:
@@ -1028,7 +1065,13 @@ def register(ctx):
         if not alias:
             return json.dumps({"success": False, "error": "alias required"})
         cfg = _plug_cfg()
-        db, kf = kg.cfg_paths(cfg)
+        paths, err = _effective_vault_paths(cfg)
+        if err:
+            return json.dumps(err)
+        db, kf = paths
+        if kg.db_locked(db, kf):
+            return json.dumps({"success": False, "locked": True, "error_type": "db_locked",
+                               "error": "operative DB locked — unlock hermes.kdbx locally"})
         match, resolve_err = kg.resolve_entry(db, kf, alias)
         if not match:
             return json.dumps({"success": False,
@@ -1088,8 +1131,9 @@ def register(ctx):
                  "(label keygate:<alias>) so site logins fill natively. Source stays KeePass; "
                  "delete the copy any time via Hermes vault settings. Secrets never enter chat."),
                 surface="keygate-import", title="Import login from KeePass?")
-        except Exception as exc:
-            return json.dumps({"success": False, "error": f"approval unavailable: {exc}"})
+        except Exception:
+            return json.dumps({"success": False, "error_type": "approval_unavailable",
+                               "error": "approval prompt unavailable in this session"})
         if decision != "accept":
             kg.audit(_home(), {"ev": "import", "alias": kg.redact_label(leaf_alias),
                                "decision": "deny"})
@@ -1117,13 +1161,20 @@ def register(ctx):
             meta = store.add_item(kind="login", label=label, secret=secret,
                                   origin=normalize_origin(entry_url))
         except Exception as exc:
-            from agent.vault_store import scrub_secret_from_text
             scrub_map = {"password": password}
             if otp_seed:
                 scrub_map["otp_secret"] = otp_seed
+            msg = str(exc)
+            for secret_val in (password, otp_seed or ""):
+                if secret_val:
+                    msg = msg.replace(secret_val, "***")
+            try:
+                from agent.vault_store import scrub_secret_from_text
+                msg = scrub_secret_from_text(msg, scrub_map)
+            except Exception:
+                pass  # sin vault_store: los secretos ya se reemplazaron arriba
             return json.dumps({"success": False,
-                               "error": scrub_secret_from_text(f"import failed: {exc}",
-                                                               scrub_map)[:200]})
+                               "error": f"import failed: {msg}"[:200]})
         finally:
             kg.zeroize(pw_b)
             kg.zeroize(otp_b)

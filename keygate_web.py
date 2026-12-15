@@ -26,10 +26,11 @@ import json
 import os
 import socket
 import sys
+import tempfile
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import keygate_lib as kg
 
@@ -55,10 +56,28 @@ def _load_meta() -> dict:
 def _save_meta(data: dict) -> None:
     fp = meta_path()
     fp.parent.mkdir(parents=True, exist_ok=True)
-    tmp = fp.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, fp)
+    fd, tmp_name = tempfile.mkstemp(prefix=".keygate-web-", suffix=".tmp",
+                                    dir=str(fp.parent))
+    handed_off = False
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            handed_off = True
+            os.fchmod(fh.fileno(), 0o600)
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, fp)
+    except Exception:
+        if not handed_off:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 # ------------------------------------------------------------------- auth ---
@@ -163,7 +182,7 @@ def url_for(alias: str = "") -> str:
             s.close()
     else:
         host = bind
-    return f"http://{host}:{port}/" + (f"?alias={alias}" if alias else "")
+    return f"http://{host}:{port}/" + (f"?alias={quote(alias, safe='')}" if alias else "")
 
 
 # ------------------------------------------------------------------ server ---
@@ -580,8 +599,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._deny()
         if urlparse(self.path).path != "/toggle":
             return self._send(b"not found\n", 404, "text/plain")
-        length = int(self.headers.get("Content-Length") or 0)
-        form = parse_qs(self.rfile.read(min(length, 4096)).decode("utf-8", "replace"))
+        site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if site and site not in ("same-origin", "none"):
+            return self._send(b"forbidden\n", 403, "text/plain")
+        origin = (self.headers.get("Origin") or "").strip()
+        host = (self.headers.get("Host") or "").strip()
+        source = origin or (self.headers.get("Referer") or "").strip()
+        if source:
+            parsed_origin = urlparse(source)
+            if (parsed_origin.scheme not in ("http", "https")
+                    or parsed_origin.netloc.lower() != host.lower()):
+                return self._send(b"forbidden\n", 403, "text/plain")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            return self._send(b"bad request\n", 400, "text/plain")
+        if length < 0:
+            return self._send(b"bad request\n", 400, "text/plain")
+        if length > 4096:
+            return self._send(b"payload too large\n", 413, "text/plain")
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
         alias = (form.get("alias") or [""])[0]
         action = (form.get("action") or [""])[0]
         ok = apply_toggle(alias, action == "enable")

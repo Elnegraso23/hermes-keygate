@@ -111,15 +111,23 @@ def cfg_paths(cfg: dict) -> Tuple[str, str]:
 
 # ---------------------------------------------------------------- keepass ---
 
-_TRASH_HINTS = ("recycl", "trash", "papelera", "corbeille", "mull", "müll",
-                "cestino", "lixeira", "prullenbak", "papirkurv", "kosz")
+_TRASH_NAMES = frozenset({
+    "recycle bin", "recycled", "recycler", "trash", "papelera",
+    "papelera de reciclaje", "corbeille", "corbeille à papier", "müll",
+    "mull", "papierkorb", "cestino", "lixeira", "prullenbak", "papirkurv",
+    "kosz", "reciklomat",
+})
 
 
 def is_trash_path(entry: str) -> bool:
     """True when the entry lives under KeePassXC's recycle bin (any locale).
-    `rm` moves there instead of hard-deleting; blind tools must ignore it."""
-    low = (entry or "").lower()
-    return any(h in low for h in _TRASH_HINTS)
+
+    Compara cada segmento de la ruta por igualdad (no subcadenas): un alias
+    legítimo como 'Internet/mullvad-vpn' no debe confundirse con 'Müll'.
+    `rm` moves there instead of hard-deleting; blind tools must ignore it.
+    """
+    parts = [p.strip().lower() for p in (entry or "").replace("\\", "/").split("/") if p.strip()]
+    return any(p in _TRASH_NAMES for p in parts)
 
 _ENV_KEEP = ("PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP",
              "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR")
@@ -408,7 +416,7 @@ def list_entries(db: str, keyfile: str) -> List[str]:
     for line in (p.stdout or "").splitlines():
         t = line.strip()
         # Skip headers/placeholders (locale-dependent "[empty]"/"[vacío]").
-        if not t or t.startswith("Entries") or re.fullmatch(r"\[.*\]", t):
+        if not t or t == "Entries" or re.fullmatch(r"\[.*\]", t):
             continue
         if t == "/":
             stack.clear()
@@ -637,6 +645,8 @@ def _canonical_host(host: str) -> str:
         except (UnicodeError, UnicodeDecodeError):
             return ""
         if not asc or len(asc) > 63:
+            return ""
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", asc):
             return ""
         labels.append(asc)
     return ".".join(labels)

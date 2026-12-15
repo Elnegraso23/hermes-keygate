@@ -26,6 +26,8 @@ import getpass
 import json
 import os
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -36,6 +38,7 @@ SCRYPT_R = 8
 SCRYPT_P = 1
 
 _cache: dict = {"key": None, "expires": 0.0, "home": None}
+_VAULT_LOCK = threading.RLock()
 
 
 def _home(home=None) -> Path:
@@ -55,13 +58,28 @@ def paths(home=None) -> dict:
 
 def _atomic_write(path: Path, data: bytes, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    with open(tmp, "wb") as fh:
-        fh.write(data)
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp",
+                                     dir=str(path.parent))
+    handed_off = False
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            handed_off = True
+            os.fchmod(fh.fileno(), mode)
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        if not handed_off:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _read_meta(home=None) -> dict:
@@ -252,17 +270,18 @@ def add_item(home=None, label: str = "", origin: str = "", identifier: str = "",
              otp_secret: str = "") -> dict:
     if not label or not origin:
         raise ValueError("label and origin are required")
-    data = _read_all(home)
-    items = data.setdefault("items", {})
-    for existing in list(items.values()):
-        if existing.get("label") == label:
-            del items[existing["id"]]
-    iid = _new_id()
-    items[iid] = {"id": iid, "label": label, "origin": origin,
-                  "identifier": identifier, "identifier_type": identifier_type,
-                  "password": password, "otp_secret": otp_secret,
-                  "created": int(time.time()), "updated": int(time.time())}
-    _write_all(home, data)
+    with _VAULT_LOCK:
+        data = _read_all(home)
+        items = data.setdefault("items", {})
+        for existing in list(items.values()):
+            if existing.get("label") == label:
+                del items[existing["id"]]
+        iid = _new_id()
+        items[iid] = {"id": iid, "label": label, "origin": origin,
+                      "identifier": identifier, "identifier_type": identifier_type,
+                      "password": password, "otp_secret": otp_secret,
+                      "created": int(time.time()), "updated": int(time.time())}
+        _write_all(home, data)
     return {"id": iid, "label": label, "origin": origin}
 
 
@@ -274,14 +293,15 @@ def get_secret(home=None, label: str = "", passphrase: Optional[str] = None) -> 
 
 
 def remove_item(home=None, label: str = "") -> bool:
-    data = _read_all(home)
-    items = data.setdefault("items", {})
-    for iid, it in list(items.items()):
-        if it.get("label") == label or iid == label:
-            del items[iid]
-            _write_all(home, data)
-            return True
-    return False
+    with _VAULT_LOCK:
+        data = _read_all(home)
+        items = data.setdefault("items", {})
+        for iid, it in list(items.items()):
+            if it.get("label") == label or iid == label:
+                del items[iid]
+                _write_all(home, data)
+                return True
+        return False
 
 
 # --------------------------------------------------------------------- CLI ---
