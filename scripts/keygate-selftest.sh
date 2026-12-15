@@ -57,7 +57,7 @@ assert d['salt'] and d['hash']
 assert ks.check_password(home, 'clave-de-prueba-larga-y-larga') is True
 assert ks.set_password_once(home, 'otra') is False
 print('pass-ok')" 2>&1)
-echo "$out" | grep -q "pass-ok" && ok "set_password_once crea el home" || bad "password sin ~/.hermes" "$out"
+grep -q "pass-ok" <<< "$out" && ok "set_password_once crea el home" || bad "password sin ~/.hermes" "$out"
 
 # --- 4. rutas con comillas (el 'locked' fantasma) ---
 out=$(PYTHONPATH="$REPO" python3 -c "
@@ -68,12 +68,12 @@ assert db == '$TMP/Documentos/hermes.kdbx', db
 assert kf == '$TMP/.keepass-agent.key', kf
 assert kg.db_locked(db, kf) is False
 print('quotes-ok')" 2>&1)
-echo "$out" | grep -q "quotes-ok" && ok "cfg_paths sanea comillas + vault abre" || bad "comillas en rutas" "$out"
+grep -q "quotes-ok" <<< "$out" && ok "cfg_paths sanea comillas + vault abre" || bad "comillas en rutas" "$out"
 
 # --- 5. preflight corre y crea el dir del vault ---
 out=$(HOME="$TMP/h5" KEYGATE_DB="$TMP/h5/Documentos/hermes.kdbx" \
       bash "$REPO/scripts/keygate-preflight.sh" 2>&1)
-if echo "$out" | grep -q "preflight OK" && [ -d "$TMP/h5/Documentos" ]; then
+if grep -q "preflight OK" <<< "$out" && [ -d "$TMP/h5/Documentos" ]; then
   ok "preflight pasa en home fresco (y crea el dir)"
 else
   bad "preflight en home fresco" "$(echo "$out" | tail -n 2)"
@@ -81,7 +81,7 @@ fi
 
 # --- 6. updater: repo inexistente falla con mensaje claro, no con error crudo ---
 out=$(HOME="$TMP" bash "$REPO/scripts/keygate-update" 2>&1)
-if echo "$out" | grep -q "no encuentro el clon"; then
+if grep -q "no encuentro el clon" <<< "$out"; then
   ok "updater sin repo: mensaje claro"
 else
   bad "updater sin repo" "$out"
@@ -116,7 +116,7 @@ if mkdir -p "$CLONE" && git init -q -b main "$CLONE" 2>/dev/null; then
   git -C "$CLONE" remote add origin "$CLONE_ORIGIN" 2>/dev/null || true
   git -C "$CLONE" push -q -u origin main >/dev/null 2>&1 || git -C "$CLONE" push -q origin main >/dev/null 2>&1
   out=$(HOME="$TMP" bash "$REPO/scripts/keygate-update" "$CLONE" 2>&1) || true
-  echo "$out" | grep -qE "instalado en|sin cambios" && ok "updater con repo real instala" \
+  grep -qE "instalado en|sin cambios" <<< "$out" && ok "updater con repo real instala" \
     || bad "updater con repo" "$(echo "$out" | tail -n 2)"
 else
   bad "updater con repo" "no se pudo crear el repo de prueba"
@@ -138,7 +138,7 @@ else
   bad "updater tocó el vault" "hash antes=$before después=$after"
 fi
 # y el updater aborta si el rango trajera .kdbx/.key (aunque .gitignore lo impide)
-if echo "$out" | grep -q "instalado en" \
+if grep -q "instalado en" <<< "$out" \
    && [ -s "$UH/.hermes/plugins/keygate/.installed_commit" ]; then
   ok "marcador .installed_commit escrito"
 else
@@ -169,13 +169,13 @@ curl() {
   || bad "PID file del server" "no apareció $SHOME/.hermes/keygate-sync.pid"
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" "$B/api/health")
 body=$(curl -s -m 10 "$B/api/health")
-if [ "$code" = "200" ] && echo "$body" | grep -q '"entries": 1'; then
+if [ "$code" = "200" ] && grep -q '"entries": 1' <<< "$body"; then
   ok "health público (locked/entries sin auth)"
 else
   bad "health público" "code=$code body=$body"
 fi
 page=$(curl -s -m 10 "$B/")
-if echo "$page" | grep -q "logincard" && ! echo "$page" | grep -q "prompt('Contraseña"; then
+if grep -q "logincard" <<< "$page" && ! grep -q "prompt('Contraseña" <<< "$page"; then
   ok "login card presente, prompt() nativo eliminado"
 else
   bad "login card" "falta logincard o sigue prompt() nativo"
@@ -185,7 +185,7 @@ fi
 # (el endpoint exige Bearer ADEMÁS del campo current: los curls llevan auth)
 PW1="clave-inicial-larga-1"; PW2="clave-nueva-larga-22"
 hdrs=$(curl -sI -m 10 "$B/")
-if echo "$hdrs" | grep -qi "X-Frame-Options: DENY" && echo "$hdrs" | grep -qi "Content-Security-Policy:"; then
+if grep -qi "X-Frame-Options: DENY" <<< "$hdrs" && grep -qi "Content-Security-Policy:" <<< "$hdrs"; then
   ok "cabeceras HTTP de seguridad (X-Frame-Options + CSP)"
 else
   bad "cabeceras HTTP" "$hdrs"
@@ -215,10 +215,10 @@ no_origin=$(command curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST "$B/api
 # endpoint es CSRF (mismo origen) y que muera en cuanto hay contraseña.
 r=$(curl -s -m 15 -X POST "$B/api/set-password" -H 'Content-Type: application/json' \
   -H "Origin: $B" -d "{\"password\":\"$PW1\"}")
-echo "$r" | grep -q '"success": true' && ok "set-password inicial (sin código)" || bad "set-password inicial" "$r"
+grep -q '"success": true' <<< "$r" && ok "set-password inicial (sin código)" || bad "set-password inicial" "$r"
 second=$(curl -s -m 10 -X POST "$B/api/set-password" -H 'Content-Type: application/json' \
   -H "Origin: $B" -d "{\"password\":\"$PW2\"}")
-echo "$second" | grep -q 'already set' && ok "endpoint cerrado tras definir la contraseña" \
+grep -q 'already set' <<< "$second" && ok "endpoint cerrado tras definir la contraseña" \
   || bad "set-password repetido" "$second"
 # El código de arranque ya no se genera (se eliminó el mecanismo).
 [ ! -f "$SHOME/.hermes/keygate-sync-bootstrap" ] && ok "sin código de arranque (mecanismo eliminado)" \
@@ -235,7 +235,7 @@ code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST "$B/api/reset-passwo
 [ "$code" = "400" ] && ok "reset con nueva corta -> 400" || bad "reset corta" "code=$code"
 r=$(curl -s -m 10 -X POST "$B/api/reset-password" -H "$A1" -H 'Content-Type: application/json' \
   -d "{\"current\":\"$PW1\",\"new\":\"$PW2\"}")
-echo "$r" | grep -q '"success": true' && ok "reset con actual buena -> 200" || bad "reset buena" "$r"
+grep -q '"success": true' <<< "$r" && ok "reset con actual buena -> 200" || bad "reset buena" "$r"
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $PW1" "$B/api/aliases")
 [ "$code" = "401" ] && ok "password vieja ya no autentica" || bad "vieja aun vale" "code=$code"
 code=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $PW2" "$B/api/aliases")
@@ -257,7 +257,7 @@ af_evil=$(curl -s -m 10 -o /dev/null -w "%{http_code}" -X POST "$B/api/autofill"
 af_ok=$(curl -s -m 10 -X POST "$B/api/autofill" \
   -H "$H" -H 'Content-Type: application/json' \
   -d '{"alias":"t-alias","origin":"https://example.com","enabled":true}')
-echo "$af_ok" | grep -q '"enabled": true' && ok "autofill acepta origen exacto del vault" \
+grep -q '"enabled": true' <<< "$af_ok" && ok "autofill acepta origen exacto del vault" \
   || bad "autofill válido" "$af_ok"
 DDB="$TMP/up.kdbx"
 cp "$SDB" "$DDB"
@@ -265,7 +265,7 @@ cp "$SDB" "$DDB"
 for i in 1 2 3 4 5; do cp "$SDB" "$SDB.100$i.bak"; touch -d "@100$i" "$SDB.100$i.bak"; done
 printf 'y\n' | keepassxc-cli add -k "$SKF" --no-password -q "$DDB" t-alias-2 -u u2 --url https://example.com/login -p >/dev/null 2>&1
 r=$(curl -s -m 30 -X POST -H "$H" -F "db=@$DDB;filename=hermes.kdbx" "$B/api/upload")
-if echo "$r" | grep -q '"success": true'; then
+if grep -q '"success": true' <<< "$r"; then
   ok "upload válido aceptado: $r"
 else
   bad "upload válido" "$r"
@@ -275,7 +275,7 @@ n=$(ls "$SDB".*.bak 2>/dev/null | wc -l)
 EDB="$TMP/empty.kdbx"
 keepassxc-cli db-create --set-key-file "$SKF" -q "$EDB" >/dev/null 2>&1
 r=$(curl -s -m 30 -X POST -H "$H" -F "db=@$EDB;filename=hermes.kdbx" "$B/api/upload")
-echo "$r" | grep -q "anti-wipe" && ok "upload vacío rehusado (anti-wipe)" || bad "anti-wipe" "$r"
+grep -q "anti-wipe" <<< "$r" && ok "upload vacío rehusado (anti-wipe)" || bad "anti-wipe" "$r"
 left=$(ls "$(dirname "$SDB")"/hermes.kdbx.* 2>/dev/null | grep -v -E "\.bak$|srvdb" | wc -l)
 [ "$left" = "0" ] && ok "staging limpiado tras rechazo" || bad "staging huerfano" "$left archivos"
 # --- 11b. H14: descarga única del .key bajo concurrencia real ---
@@ -347,7 +347,7 @@ assert d['kxc_found'] and d['kxc_permissions_ok'], d
 assert d['kxc_source'] == 'env:KEYGATE_KXC_BIN', d
 assert d['kxc_version'], d
 print('h10-ok')" 2>&1)
-echo "$out" | grep -q "h10-ok" && ok "H10: KEYGATE_KXC_BIN válido resuelve + doctor lo reporta" \
+grep -q "h10-ok" <<< "$out" && ok "H10: KEYGATE_KXC_BIN válido resuelve + doctor lo reporta" \
   || bad "H10 binario válido" "$out"
 
 # Un binario world-writable es un wrapper secuestrable: debe rechazarse.
@@ -362,7 +362,7 @@ except kg.InsecureBinaryError as e:
     print('rejected:', e)
 else:
     raise SystemExit('ERROR: binario 0777 aceptado')" 2>&1)
-echo "$out" | grep -q "rejected:.*security ownership/permission" \
+grep -q "rejected:.*security ownership/permission" <<< "$out" \
   && ok "H10: rechaza keepassxc-cli world-writable" || bad "H10 rechazo 0777" "$out"
 
 # doctor_check: permisos OK y versión parseada (>= 2.7 en CI/host de desarrollo).
@@ -372,7 +372,7 @@ d = kg.doctor_check()
 assert d['kxc_permissions_ok'] is True, d
 assert d['kxc_version'], d
 print('doc-ok', d['kxc_version'])" 2>&1)
-echo "$out" | grep -q "doc-ok" && ok "H10: doctor_check reporta permisos OK y versión" \
+grep -q "doc-ok" <<< "$out" && ok "H10: doctor_check reporta permisos OK y versión" \
   || bad "H10 doctor_check" "$out"
 
 # --- 13. add_entry + create-policy en home fresco ---
@@ -388,7 +388,7 @@ assert r['success'] is True and r['created'] is True, r
 pw = kg.show_field(db, kf, 'selftest-acct-1', 'password')
 assert pw and len(pw) == 24 and pw not in json.dumps(r)
 print('add-entry-ok')" 2>&1)
-echo "$out" | grep -q "add-entry-ok" && ok "add_entry crea credencial server-side sin filtrar secreto + create-policy" \
+grep -q "add-entry-ok" <<< "$out" && ok "add_entry crea credencial server-side sin filtrar secreto + create-policy" \
   || bad "add_entry en home fresco" "$out"
 
 echo "== selftest: $pass PASS, $fail FAIL =="
