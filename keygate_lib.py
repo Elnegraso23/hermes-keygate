@@ -142,6 +142,7 @@ class InsecureBinaryError(RuntimeError):
 # should point KEYGATE_KXC_BIN at their own wrapper.
 _KXC_CANONICAL = tuple(dict.fromkeys((
     "/usr/bin/keepassxc-cli",
+    "/usr/sbin/keepassxc-cli",
     "/usr/local/bin/keepassxc-cli",
     "/snap/bin/keepassxc-cli",
     "/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli",
