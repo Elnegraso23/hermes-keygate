@@ -35,6 +35,7 @@ Stdlib only. Never bind 0.0.0.0 yourself — reach it over Tailscale/LAN.
 from __future__ import annotations
 
 import hashlib
+import html
 import hmac
 import json
 import os
@@ -418,61 +419,71 @@ INDEX_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>keygate-sync</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f5f7fb" media="(prefers-color-scheme: light)">
 <style nonce="__NONCE__">
 :root{
-  color-scheme:light dark;
-  --bg:light-dark(oklch(0.97 0.008 255), oklch(0.145 0.015 255));
-  --bg-glow:light-dark(oklch(0.93 0.03 255 / .55), oklch(0.24 0.05 255 / .35));
-  --card:light-dark(oklch(1 0 0 / .92), oklch(0.195 0.018 255 / .9));
-  --card2:light-dark(oklch(0.96 0.01 255), oklch(0.235 0.02 255));
-  --input-bg:light-dark(oklch(0.985 0.004 255), oklch(0.13 0.014 255));
-  --line:light-dark(oklch(0.88 0.012 255), oklch(0.30 0.022 255));
-  --txt:light-dark(oklch(0.20 0.02 255), oklch(0.94 0.01 255));
-  --mut:light-dark(oklch(0.48 0.02 255), oklch(0.68 0.02 255));
-  --acc:light-dark(oklch(0.54 0.16 148), oklch(0.72 0.17 148));
-  --warn:light-dark(oklch(0.58 0.16 75), oklch(0.78 0.15 80));
-  --bad:light-dark(oklch(0.55 0.20 25), oklch(0.68 0.20 24));
-  --btn:light-dark(oklch(0.54 0.20 258), oklch(0.62 0.20 258));
-  --btn-h:light-dark(oklch(0.48 0.21 258), oklch(0.68 0.20 258));
-  --shadow:light-dark(0 1px 2px oklch(0.2 0.02 255 / .06), 0 8px 24px oklch(0 0 0 / .28));
-  --radius:14px;
+  color-scheme:dark light;
+  --bg:light-dark(#f5f5f7, #000000);
+  --card:light-dark(#ffffff, #14161a);
+  --card-top:light-dark(#ffffff, #16181c);
+  --card-bot:light-dark(#f8f9fb, #101215);
+  --card2:light-dark(#eff1f5, #1e2127);
+  --input-bg:light-dark(#f6f7f9, #0a0b0e);
+  --line:light-dark(rgba(0,0,0,.09), rgba(255,255,255,.065));
+  --line-h:light-dark(rgba(0,0,0,.18), rgba(255,255,255,.15));
+  --txt:light-dark(#14161a, #eceff4);
+  --mut:light-dark(#5c6370, #8e96a3);
+  --acc:light-dark(#15803d, #4ade80);
+  --warn:light-dark(#b45309, #fbbf24);
+  --bad:light-dark(#b91c1c, #f87171);
+  --btn:light-dark(#181a1f, #eceff4);
+  --btn-ink:light-dark(#ffffff, #090a0d);
+  --btn-h:light-dark(#2a2e36, #ffffff);
+  --shadow:light-dark(0 1px 3px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.55));
+  --radius:13px;
+  scrollbar-color:var(--line-h) transparent;
 }
+:root:not([data-theme]),:root[data-theme="dark"]{color-scheme:dark}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="light"] .logo path:last-child{fill:#14161a}
+button.bt-ico-btn{display:inline-flex;align-items:center;justify-content:center;padding:5px 8px;min-height:28px}
+button.bt-ico-btn svg{width:14px;height:14px;display:block}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{
   margin:0;color:var(--txt);min-height:100dvh;
-  background:radial-gradient(900px 420px at 15% -10%, var(--bg-glow), transparent 65%), var(--bg);
-  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+  background:var(--bg);
+  font:14.5px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
   -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
 }
 .wrap{max-width:880px;margin:0 auto;padding:28px 18px 72px}
 header{
   display:flex;align-items:center;justify-content:space-between;gap:14px;
   margin-bottom:18px;flex-wrap:wrap;padding-bottom:14px;
-  border-bottom:1px solid color-mix(in oklch, var(--line) 70%, transparent);
+  border-bottom:1px solid var(--line);
 }
-.brand{display:flex;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:13px}
 .logo{
-  width:44px;height:44px;border-radius:13px;flex-shrink:0;
-  background:linear-gradient(135deg, var(--btn), var(--acc));
+  width:42px;height:42px;border-radius:11px;flex-shrink:0;
+  background:linear-gradient(135deg, var(--card-top), var(--card-bot));
+  border:1px solid var(--line-h);
   display:flex;align-items:center;justify-content:center;
-  box-shadow:0 8px 20px color-mix(in oklch, var(--btn) 30%, transparent);
 }
-h1{font-size:21px;font-weight:700;letter-spacing:-.02em;margin:0}
+h1{font-size:20px;font-weight:680;letter-spacing:-.02em;margin:0}
 h2{
-  font-size:12px;margin:28px 0 10px;color:var(--mut);
-  text-transform:uppercase;letter-spacing:.09em;font-weight:700;
+  font-size:11.5px;margin:28px 0 10px;color:var(--mut);
+  text-transform:uppercase;letter-spacing:.08em;font-weight:660;
 }
-.sub{color:var(--mut);font-size:13.5px;margin:0 0 14px;line-height:1.5}
+.sub{color:var(--mut);font-size:13px;margin:0 0 14px;line-height:1.5}
 .card{
   container-type:inline-size;
-  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  background:linear-gradient(135deg, var(--card-top) 0%, var(--card-bot) 100%);
+  border:1px solid var(--line);border-radius:var(--radius);
   padding:18px 20px;margin:10px 0;box-shadow:var(--shadow);
-  backdrop-filter:blur(10px);transition:border-color .2s ease;
+  transition:border-color .18s ease;
 }
-.card:hover{border-color:color-mix(in oklch, var(--line) 65%, var(--btn) 35%)}
+.card:hover{border-color:var(--line-h)}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @container (max-width: 520px){.form-grid{grid-template-columns:1fr}}
@@ -534,7 +545,7 @@ input:focus-visible,button:focus-visible{
 }
 input:focus{border-color:var(--btn);box-shadow:0 0 0 3px color-mix(in oklch, var(--btn) 18%, transparent)}
 button{
-  background:var(--btn);color:#fff;border:0;border-radius:10px;padding:9px 16px;
+  background:var(--btn);color:var(--btn-ink);border:0;border-radius:9px;padding:9px 16px;
   font-size:13.5px;font-weight:600;cursor:pointer;
   transition:background .15s,transform .08s,border-color .15s;
 }
@@ -586,8 +597,8 @@ a{color:var(--btn);text-decoration:none}a:hover{text-decoration:underline}
 .s7.s7{flex:1;min-width:240px}
 .s8.s8{margin:6px 0 0;font-size:12px}
 .s9.s9{margin:8px 0 0;font-size:12px}
-.s10.s10{border-color:color-mix(in oklch, var(--acc) 60%, var(--line))}
-.s11.s11{margin-top:0;color:var(--acc)}
+.s10.s10{border-color:var(--line-h)}
+.s11.s11{margin-top:0;color:var(--txt)}
 .s12.s12{justify-content:space-between;margin-bottom:8px}
 .s13.s13{font-size:14px}
 .s14.s14{flex:1;min-width:170px}
@@ -610,9 +621,13 @@ a{color:var(--btn);text-decoration:none}a:hover{text-decoration:underline}
 <header>
   <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path d="M12 2 4.5 5v5.6c0 4.9 3.1 8.2 7.5 9.9 4.4-1.7 7.5-5 7.5-9.9V5L12 2Z" fill="#0b1220" opacity=".35"/><path d="M12 6.2a3.6 3.6 0 0 0-1.7 6.8v3.2a1.7 1.7 0 0 0 3.4 0v-3.2A3.6 3.6 0 0 0 12 6.2Z" fill="#fff"/></svg></div><div><h1>keygate-sync</h1>
   <div class="sub s1">Vault operativo · solo mueve ciphertext · sin passwords en esta página</div></div></div>
-  <div class="topbar hide" id="userbar">
-    <button class="ghost sm" id="pwchangebtn" data-act="togglePwReset">🔒 Cambiar clave</button>
-    <button class="ghost sm" id="logout" data-act="logout">Cerrar sesión</button>
+  <div class="topbar">
+    __HOME_LINK__
+    <button type="button" class="ghost sm bt-ico-btn" id="bt-tema" aria-label="Cambiar modo claro u oscuro"></button>
+    <div class="topbar hide" id="userbar">
+      <button class="ghost sm" id="pwchangebtn" data-act="togglePwReset">🔒 Cambiar clave</button>
+      <button class="ghost sm" id="logout" data-act="logout">Cerrar sesión</button>
+    </div>
   </div>
 </header>
 
@@ -1343,6 +1358,40 @@ function killOb() {
   document.getElementById('obstate').className = 'badge bad';
   document.getElementById('obbtn').disabled = true;
 }
+(() => {
+  const KEY = 'bt-tema';
+  const svgIco = (paths) => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const sv = document.createElementNS(ns, 'svg');
+    sv.setAttribute('viewBox', '0 0 24 24'); sv.setAttribute('fill', 'none');
+    sv.setAttribute('stroke', 'currentColor'); sv.setAttribute('stroke-width', '2');
+    sv.setAttribute('stroke-linecap', 'round'); sv.setAttribute('stroke-linejoin', 'round');
+    sv.setAttribute('aria-hidden', 'true');
+    for (const d of paths) { const pt = document.createElementNS(ns, 'path'); pt.setAttribute('d', d); sv.append(pt); }
+    return sv;
+  };
+  const applyTheme = (t) => {
+    const mode = (t === 'light') ? 'light' : 'dark';
+    document.documentElement.dataset.theme = mode;
+    const isDark = mode === 'dark';
+    const b = document.getElementById('bt-tema');
+    if (b) {
+      b.setAttribute('aria-label', isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro');
+      b.title = isDark ? 'Modo claro' : 'Modo oscuro';
+      b.replaceChildren(svgIco(isDark
+        ? ['M12 3v2m0 14v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M3 12h2m14 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z']
+        : ['M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z']));
+    }
+    const col = isDark ? '#000000' : '#f5f5f7';
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = col;
+  };
+  try { applyTheme(localStorage.getItem(KEY) || 'dark'); } catch { applyTheme('dark'); }
+  document.getElementById('bt-tema')?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem(KEY, next); } catch {}
+    applyTheme(next);
+  });
+})();
 boot();
 </script></body></html>
 """
@@ -1661,7 +1710,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(429, {"success": False, "error": "rate limited"})
                 return
             nonce = secrets.token_urlsafe(16)
-            body = INDEX_HTML.replace("__NONCE__", nonce).encode()
+            home_url = os.environ.get("KEYGATE_HOME_URL", "").strip()
+            home_link = (
+                f'<a class="badge" href="{html.escape(home_url, quote=True)}">Homepage</a>'
+                if home_url.startswith(("http://", "https://")) else ""
+            )
+            body = INDEX_HTML.replace("__NONCE__", nonce).replace("__HOME_LINK__", home_link).encode()
             self.send_response(200)
             self._send_sec_headers(no_store=True, nonce=nonce)
             self.send_header("Content-Type", "text/html; charset=utf-8")
