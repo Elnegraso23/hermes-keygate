@@ -415,6 +415,27 @@ def parse_multipart(body: bytes, boundary: bytes):
     return None, None
 
 
+def _sync_version_meta() -> tuple[str, str]:
+    """Lee versión (plugin.yaml) y commit instalado (.installed_commit) sin tocar secretos."""
+    root = Path(__file__).resolve().parent.parent
+    ver = "unknown"
+    commit = "local"
+    try:
+        for line in (root / "plugin.yaml").read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("version:"):
+                ver = line.split(":", 1)[1].strip().strip('"').strip("'")
+                break
+    except Exception:
+        pass
+    try:
+        c = (root / ".installed_commit").read_text(encoding="utf-8").strip()
+        if c:
+            commit = c[:7]
+    except Exception:
+        pass
+    return ver, commit
+
+
 INDEX_HTML = """<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>keygate-sync</title>
@@ -786,7 +807,7 @@ De aquí en adelante solo repites 3–4. Sin el .key el .kdbx no se abre en ning
 </div>
 <div class="card audit" id="audit">…</div>
 
-<footer>keygate-sync · red local/Tailscale únicamente · todo cambio deja backup + audit</footer>
+<footer>keygate-sync __VERSION_TAG__ · red local/Tailscale únicamente · todo cambio deja backup + audit</footer>
 </div>
 </div>
 <script nonce="__NONCE__">
@@ -1715,7 +1736,14 @@ class Handler(BaseHTTPRequestHandler):
                 f'<a class="badge" href="{html.escape(home_url, quote=True)}">Homepage</a>'
                 if home_url.startswith(("http://", "https://")) else ""
             )
-            body = INDEX_HTML.replace("__NONCE__", nonce).replace("__HOME_LINK__", home_link).encode()
+            ver, commit = _sync_version_meta()
+            ver_tag = f"v{html.escape(ver)}" + (f" ({html.escape(commit)})" if commit and commit != "local" else "")
+            body = (
+                INDEX_HTML.replace("__NONCE__", nonce)
+                .replace("__HOME_LINK__", home_link)
+                .replace("__VERSION_TAG__", ver_tag)
+                .encode()
+            )
             self.send_response(200)
             self._send_sec_headers(no_store=True, nonce=nonce)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1777,7 +1805,9 @@ class Handler(BaseHTTPRequestHandler):
                              "unlocked": bool(live),
                              "unlock_exp": (kg.live_state_exp() if live else 0),
                              "entries": 0 if locked else len(kg.list_entries(db, kf)),
-                             "setup_required": not password_is_set(self._home())})
+                             "setup_required": not password_is_set(self._home()),
+                             "version": _sync_version_meta()[0],
+                             "commit": _sync_version_meta()[1]})
             return
         if not self._need_auth():
             return

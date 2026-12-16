@@ -4,6 +4,13 @@ Mientras la versión sea `0.x`: cada release puede romper compatibilidad
 (nombres de tools, formato de config, flujo de auth). Actualiza con
 `scripts/keygate-update` y reinstala skills siempre (el updater ya lo hace).
 
+## 0.8.1 — 2026-12-16 — hardening ronda 2, diseño OLED/claro y control de versiones
+- **Seguridad (ronda 2)**: endurecimiento de CSRF/import, rutas vivas, rate limit, normalización IDN y escrituras atómicas; soporte de `/usr/sbin/keepassxc-cli` y mejoras en `keygate-selftest.sh`.
+- **Web `:8472` (`sync/keygate_sync.py`)**:
+  - Nuevo tema OLED BlackTesseract (`#000000`) con selector **Modo claro / oscuro** persistido (`bt-tema`), conservando CSP estricta con `nonce`.
+  - Enlace opcional `Homepage` configurable vía variable de entorno `KEYGATE_HOME_URL` (sin IPs hardcodeadas).
+  - Exposición de `version` y `commit` en `GET /api/health` y en el pie de página de la interfaz web.
+
 ## 0.8.0 — 2026-11-24 — creación controlada de credenciales y rediseño web
 - **Creación de credenciales sin exponer secretos (`keygate_credential_add`)**:
   - `keygate_lib.add_entry()`: escritura atómica con `flock` junto al `.kdbx`,
